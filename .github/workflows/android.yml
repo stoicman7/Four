@@ -27,6 +27,10 @@ jobs:
           mkdir -p buildsrc
           tar -xzf /tmp/four-project.tar.gz -C buildsrc
           test -f buildsrc/four-project/app/src/main/AndroidManifest.xml
+          echo '--- OVERLAY CAPTURE PIPELINE ---'
+          grep -n -E -C 8 'MediaProjection|ImageReader|acquireLatestImage|createVirtualDisplay|onImageAvailable|screenCapture|capture' buildsrc/four-project/app/src/main/java/com/stoicman/four/*.java
+          echo '--- BOARD READER ---'
+          sed -n '1,320p' buildsrc/four-project/app/src/main/java/com/stoicman/four/ScreenBoardReader.java
 
       - name: Apply verified Four 2.2 source updates
         shell: bash
