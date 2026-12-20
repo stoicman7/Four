@@ -1,5 +1,5 @@
 diff --git a/app/src/main/java/com/stoicman/four/OverlayService.java b/app/src/main/java/com/stoicman/four/OverlayService.java
-index 3552e0d..b4f7185 100644
+index 3552e0d..448c814 100644
 --- a/app/src/main/java/com/stoicman/four/OverlayService.java
 +++ b/app/src/main/java/com/stoicman/four/OverlayService.java
 @@ -32,6 +32,7 @@ import android.view.View;
@@ -222,7 +222,7 @@ index 3552e0d..b4f7185 100644
          LinearLayout footer = new LinearLayout(this);
          footer.setOrientation(LinearLayout.HORIZONTAL);
          footer.setGravity(Gravity.CENTER_VERTICAL);
-+        footer.setMinHeight(dp(40));
++        footer.setMinimumHeight(dp(40));
          LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
 -                LinearLayout.LayoutParams.MATCH_PARENT, dp(30));
 -        footerParams.topMargin = dp(7);
