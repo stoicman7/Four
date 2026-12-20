@@ -28,6 +28,14 @@ jobs:
           tar -xzf /tmp/four-project.tar.gz -C buildsrc
           test -f buildsrc/four-project/app/src/main/AndroidManifest.xml
 
+      - name: Apply verified Four 2.2 source updates
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C buildsrc/four-project apply "$GITHUB_WORKSPACE/.patches/four-v2.2-overlay.patch"
+          git -C buildsrc/four-project apply "$GITHUB_WORKSPACE/.patches/four-v2.2-misc.patch"
+          cp .patches/four-v2.2-project-README.md buildsrc/four-project/README.md
+
       - name: Include repository build workflow in the source artifact
         run: |
           mkdir -p buildsrc/four-project/.github/workflows
@@ -52,7 +60,7 @@ jobs:
       - name: Install Android 35 SDK
         run: yes | sdkmanager --licenses && sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
 
-      - name: Run solver, screen-reader, and turn tests; then build APK
+      - name: Run solver, screen-reader, starter-selection, and card tests; then build APK
         run: gradle --no-daemon -p buildsrc/four-project testDebugUnitTest assembleDebug
 
       - name: Package source project

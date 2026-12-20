@@ -1,0 +1,350 @@
+diff --git a/app/src/main/java/com/stoicman/four/OverlayService.java b/app/src/main/java/com/stoicman/four/OverlayService.java
+index 3552e0d..b4f7185 100644
+--- a/app/src/main/java/com/stoicman/four/OverlayService.java
++++ b/app/src/main/java/com/stoicman/four/OverlayService.java
+@@ -32,6 +32,7 @@ import android.view.View;
+ import android.view.WindowManager;
+ import android.widget.FrameLayout;
+ import android.widget.LinearLayout;
++import android.widget.ScrollView;
+ import android.widget.TextView;
+ 
+ import java.nio.ByteBuffer;
+@@ -49,7 +50,7 @@ public final class OverlayService extends Service {
+     private static final String ACTION_STOP = "com.stoicman.four.STOP_LIVE_COACH";
+     private static final String CHANNEL_ID = "four_live_coach";
+     private static final int NOTIFICATION_ID = 4401;
+-        private static final int CARD = Color.rgb(248, 245, 238);
++    private static final int CARD = Color.rgb(248, 245, 238);
+     private static final int INK = Color.rgb(31, 43, 51);
+     private static final int MUTED = Color.rgb(103, 105, 99);
+     private static final int TEAL = Color.rgb(35, 168, 156);
+@@ -66,12 +67,15 @@ public final class OverlayService extends Service {
+     private TextView moveText;
+     private TextView detailText;
+     private TextView footerText;
++    private TextView youStartedButton;
++    private TextView opponentStartedButton;
+ 
+     private int screenWidth;
+     private int screenHeight;
+     private boolean expanded;
+     private boolean dockRight = true;
+-    private boolean youFirst = true;
++    private volatile boolean youFirst = true;
++    private volatile int starterRevision;
+     private float dragStartRawX;
+     private float dragStartRawY;
+     private int dragStartWindowX;
+@@ -295,6 +299,8 @@ public final class OverlayService extends Service {
+             String move;
+             String detail;
+             int color;
++            final boolean userStartsForThisFrame = youFirst;
++            final int roleRevisionForThisFrame = starterRevision;
+ 
+             if (!detection.valid) {
+                 turn = "LOOKING FOR BOARD";
+@@ -302,7 +308,7 @@ public final class OverlayService extends Service {
+                 detail = detection.message + " · Tap SCAN to retry.";
+                 color = MUTED;
+             } else if (detection.winner != ScreenBoardReader.EMPTY) {
+-                boolean youWon = (detection.winner == ScreenBoardReader.FIRST) == youFirst;
++                boolean youWon = (detection.winner == ScreenBoardReader.FIRST) == userStartsForThisFrame;
+                 turn = "GAME FINISHED";
+                 move = youWon ? "YOU WON" : "OPPONENT WON";
+                 detail = detection.moveCount + " discs detected · "
+@@ -314,7 +320,7 @@ public final class OverlayService extends Service {
+                 detail = "The board is full.";
+                 color = MUTED;
+             } else {
+-                boolean yourTurn = GameTurn.isUserTurn(detection.moveCount, youFirst);
++                boolean yourTurn = GameTurn.isUserTurn(detection.moveCount, userStartsForThisFrame);
+                 if (yourTurn) {
+                     ConnectFourSolver.Result result = solver.findBestMove(detection.history);
+                     best = result.column;
+@@ -336,14 +342,15 @@ public final class OverlayService extends Service {
+             final String finalMove = move;
+             final String finalDetail = detail;
+             final int finalColor = color;
+-            lastDetection = detection;
+-            recommendedColumn = best;
+-            liveTurnLabel = turn;
+-            liveMoveLabel = move;
+-            liveDetail = detail;
+-            statusColor = color;
+             if (mainHandler != null) {
+                 mainHandler.post(() -> {
++                    // Discard a result calculated using the previous starter choice before
++                    // publishing either the board or the recommended move to the UI.
++                    if (roleRevisionForThisFrame != starterRevision) {
++                        lastFrameAt = 0L;
++                        return;
++                    }
++                    lastDetection = detection;
+                     recommendedColumn = finalBest;
+                     liveTurnLabel = finalTurn;
+                     liveMoveLabel = finalMove;
+@@ -384,7 +391,7 @@ public final class OverlayService extends Service {
+         compactBubble.setOnTouchListener((view, event) -> handleDrag(event));
+         compactBubble.setOnClickListener(v -> setExpanded(true));
+ 
+-        root.addView(expandedPanel, new FrameLayout.LayoutParams(dp(260),
++        root.addView(expandedPanel, new FrameLayout.LayoutParams(panelWidth(),
+                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT));
+         root.addView(compactBubble, new FrameLayout.LayoutParams(dp(62), dp(62),
+                 Gravity.TOP | Gravity.LEFT));
+@@ -408,100 +415,204 @@ public final class OverlayService extends Service {
+     }
+ 
+     private LinearLayout createExpandedPanel() {
++        // The outer card is bounded by the available screen height. Its contents can scroll
++        // on small screens or with a larger system font instead of clipping the last lines.
+         LinearLayout panel = new LinearLayout(this);
+         panel.setOrientation(LinearLayout.VERTICAL);
+-        panel.setPadding(dp(13), dp(10), dp(13), dp(10));
+         panel.setBackground(round(CARD, dp(18), Color.rgb(220, 212, 198), dp(1)));
+         panel.setElevation(dp(12));
+ 
++        ScrollView scroll = new ScrollView(this);
++        scroll.setFillViewport(false);
++        scroll.setVerticalScrollBarEnabled(false);
++        scroll.setClipToPadding(false);
++        LinearLayout content = new LinearLayout(this);
++        content.setOrientation(LinearLayout.VERTICAL);
++        content.setPadding(dp(14), dp(12), dp(14), dp(12));
++        scroll.addView(content, new ScrollView.LayoutParams(
++                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
++        panel.addView(scroll, new LinearLayout.LayoutParams(
++                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
++
++        // The complete header is a larger drag target. The MOVE handle is also an explicit
++        // touch target so the card can be repositioned without grabbing a tiny icon.
+         LinearLayout header = new LinearLayout(this);
+         header.setGravity(Gravity.CENTER_VERTICAL);
+         header.setOrientation(LinearLayout.HORIZONTAL);
+-        TextView grip = label("≡", 22, Color.rgb(72, 83, 88), true);
++        TextView grip = label("MOVE", 11, Color.rgb(72, 83, 88), true);
+         grip.setGravity(Gravity.CENTER);
+         grip.setContentDescription("Drag Four panel");
+         grip.setBackground(round(Color.rgb(237, 231, 220), dp(10), 0, 0));
+         grip.setOnTouchListener((view, event) -> handleDrag(event));
+-        header.addView(grip, new LinearLayout.LayoutParams(dp(56), dp(44)));
++        header.addView(grip, new LinearLayout.LayoutParams(dp(66), dp(42)));
+ 
+-        TextView brand = label("FOUR  ·  LIVE", 11, INK, true);
++        TextView brand = label("FOUR  ·  LIVE", 13, INK, true);
++        brand.setGravity(Gravity.CENTER_VERTICAL);
++        brand.setContentDescription("Drag Four panel");
++        brand.setOnTouchListener((view, event) -> handleDrag(event));
+         LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0,
+-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+-        brandParams.leftMargin = dp(8);
++                LinearLayout.LayoutParams.MATCH_PARENT, 1f);
++        brandParams.leftMargin = dp(9);
+         header.addView(brand, brandParams);
+ 
+-        TextView collapse = label("–", 22, MUTED, true);
++        TextView collapse = label("⌄", 23, MUTED, true);
+         collapse.setGravity(Gravity.CENTER);
+-        header.addView(collapse, new LinearLayout.LayoutParams(dp(30), dp(34)));
++        header.addView(collapse, new LinearLayout.LayoutParams(dp(34), dp(40)));
+         collapse.setOnClickListener(v -> setExpanded(false));
+ 
+-        TextView close = label("×", 22, Color.rgb(130, 79, 82), true);
++        TextView close = label("×", 23, Color.rgb(130, 79, 82), true);
+         close.setGravity(Gravity.CENTER);
+-        header.addView(close, new LinearLayout.LayoutParams(dp(30), dp(34)));
++        header.addView(close, new LinearLayout.LayoutParams(dp(32), dp(40)));
+         close.setOnClickListener(v -> stopSelf());
+-        panel.addView(header);
++        content.addView(header);
+ 
+-        turnText = label("READING YOUR SCREEN", 10, TEAL, true);
++        TextView starterLabel = label("WHO PLAYED FIRST?", 11, MUTED, true);
++        LinearLayout.LayoutParams starterLabelParams = new LinearLayout.LayoutParams(
++                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
++        starterLabelParams.topMargin = dp(10);
++        content.addView(starterLabel, starterLabelParams);
++
++        LinearLayout starterChoices = new LinearLayout(this);
++        starterChoices.setOrientation(LinearLayout.HORIZONTAL);
++        starterChoices.setGravity(Gravity.CENTER_VERTICAL);
++        LinearLayout.LayoutParams choicesParams = new LinearLayout.LayoutParams(
++                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
++        choicesParams.topMargin = dp(5);
++
++        youStartedButton = roleOption("I STARTED", TEAL);
++        opponentStartedButton = roleOption("OPPONENT STARTED", PINK);
++        starterChoices.addView(youStartedButton, new LinearLayout.LayoutParams(0,
++                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
++        LinearLayout.LayoutParams opponentParams = new LinearLayout.LayoutParams(0,
++                LinearLayout.LayoutParams.MATCH_PARENT, 1f);
++        opponentParams.leftMargin = dp(7);
++        starterChoices.addView(opponentStartedButton, opponentParams);
++        youStartedButton.setOnClickListener(v -> chooseStarterInOverlay(true));
++        opponentStartedButton.setOnClickListener(v -> chooseStarterInOverlay(false));
++        content.addView(starterChoices, choicesParams);
++
++        turnText = label("READING YOUR SCREEN", 12, TEAL, true);
+         LinearLayout.LayoutParams turnParams = new LinearLayout.LayoutParams(
+                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+-        turnParams.topMargin = dp(8);
+-        panel.addView(turnText, turnParams);
++        turnParams.topMargin = dp(11);
++        content.addView(turnText, turnParams);
+ 
+-        moveText = label("FINDING BOARD…", 21, INK, true);
++        moveText = label("FINDING BOARD…", 24, INK, true);
++        moveText.setLineSpacing(dp(2), 1f);
++        moveText.setMaxLines(2);
++        moveText.setHorizontallyScrolling(false);
+         LinearLayout.LayoutParams moveParams = new LinearLayout.LayoutParams(
+                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+-        moveParams.topMargin = dp(1);
+-        panel.addView(moveText, moveParams);
++        moveParams.topMargin = dp(2);
++        content.addView(moveText, moveParams);
+ 
+-        detailText = label("Looking for the 7 × 6 grid.", 10, MUTED, false);
+-        detailText.setMaxLines(2);
++        detailText = label("Looking for the 7 × 6 grid.", 12, MUTED, false);
++        detailText.setLineSpacing(dp(3), 1f);
++        detailText.setMaxLines(Integer.MAX_VALUE);
++        detailText.setHorizontallyScrolling(false);
+         LinearLayout.LayoutParams detailParams = new LinearLayout.LayoutParams(
+                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+-        detailParams.topMargin = dp(3);
+-        panel.addView(detailText, detailParams);
++        detailParams.topMargin = dp(5);
++        content.addView(detailText, detailParams);
+ 
+         LinearLayout footer = new LinearLayout(this);
+         footer.setOrientation(LinearLayout.HORIZONTAL);
+         footer.setGravity(Gravity.CENTER_VERTICAL);
++        footer.setMinHeight(dp(40));
+         LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
+-                LinearLayout.LayoutParams.MATCH_PARENT, dp(30));
+-        footerParams.topMargin = dp(7);
++                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
++        footerParams.topMargin = dp(10);
+ 
+-        footerText = label("SCREEN READ · LIVE", 9, MUTED, true);
++        footerText = label("SCREEN READ · LIVE", 11, MUTED, true);
++        footerText.setMaxLines(2);
++        footerText.setHorizontallyScrolling(false);
++        footerText.setLineSpacing(dp(1), 1f);
+         footer.addView(footerText, new LinearLayout.LayoutParams(0,
+-                LinearLayout.LayoutParams.MATCH_PARENT, 1f));
++                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+ 
+-        TextView scan = label("SCAN", 10, Color.WHITE, true);
++        TextView scan = label("SCAN", 12, Color.WHITE, true);
+         scan.setGravity(Gravity.CENTER);
+         scan.setPadding(dp(12), 0, dp(12), 0);
+         scan.setBackground(round(Color.rgb(31, 54, 70), dp(9), 0, 0));
+-        footer.addView(scan, new LinearLayout.LayoutParams(dp(62),
+-                LinearLayout.LayoutParams.MATCH_PARENT));
++        footer.addView(scan, new LinearLayout.LayoutParams(dp(70), dp(40)));
+         scan.setOnClickListener(v -> {
+             boardReader.resetTracking();
+             lastFrameAt = 0L;
+             liveTurnLabel = "SCANNING SCREEN";
+             liveMoveLabel = "FINDING BOARD…";
+-            liveDetail = "Searching for the complete 7 × 6 grid.";
++            liveDetail = "Searching the current screen for the 7 × 6 board.";
+             statusColor = TEAL;
++            recommendedColumn = -1;
+             updatePanel();
+         });
+-        panel.addView(footer, footerParams);
++        content.addView(footer, footerParams);
++        updateStarterOptions();
+         return panel;
+     }
+ 
++    private TextView roleOption(String value, int accent) {
++        TextView option = label(value, 10, INK, true);
++        option.setGravity(Gravity.CENTER);
++        option.setPadding(dp(4), 0, dp(4), 0);
++        option.setBackground(round(Color.rgb(237, 231, 220), dp(10),
++                Color.rgb(218, 211, 199), dp(1)));
++        option.setMinHeight(dp(42));
++        option.setContentDescription(value);
++        return option;
++    }
++
++    private void updateStarterOptions() {
++        if (youStartedButton == null || opponentStartedButton == null) return;
++        youStartedButton.setTextColor(youFirst ? Color.WHITE : INK);
++        youStartedButton.setBackground(round(youFirst ? TEAL : Color.rgb(237, 231, 220),
++                dp(10), youFirst ? TEAL : Color.rgb(218, 211, 199), dp(youFirst ? 2 : 1)));
++        opponentStartedButton.setTextColor(!youFirst ? Color.WHITE : INK);
++        opponentStartedButton.setBackground(round(!youFirst ? PINK : Color.rgb(237, 231, 220),
++                dp(10), !youFirst ? PINK : Color.rgb(218, 211, 199), dp(!youFirst ? 2 : 1)));
++    }
++
++    private int panelWidth() {
++        int available = Math.max(dp(180), screenWidth - dp(16));
++        return Math.min(dp(310), available);
++    }
++
++    /** Change the starter role without resetting the visible board or the current move history. */
++    private void chooseStarterInOverlay(boolean userStarted) {
++        if (youFirst == userStarted) {
++            updateStarterOptions();
++            return;
++        }
++        youFirst = userStarted;
++        starterRevision++;
++        GameStore.setYouFirst(this, userStarted);
++        recommendedColumn = -1;
++        liveTurnLabel = "STARTER UPDATED";
++        liveMoveLabel = "CHECKING CURRENT BOARD…";
++        ScreenBoardReader.Detection detection = lastDetection;
++        liveDetail = detection != null && detection.valid
++                ? "Keeping the current " + detection.moveCount + " discs. No restart needed."
++                : "Reading the current game position; a new game is not required.";
++        statusColor = userStarted ? TEAL : PINK;
++        updateStarterOptions();
++        updatePanel();
++        // Request an immediate frame. The reader may reuse its detected grid, but always reads
++        // the board as it currently appears, including a match that was already in progress.
++        lastFrameAt = 0L;
++    }
++
+     private void setExpanded(boolean value) {
+         if (root == null || windowParams == null) return;
+         expanded = value;
+         expandedPanel.setVisibility(value ? View.VISIBLE : View.GONE);
+         compactBubble.setVisibility(value ? View.GONE : View.VISIBLE);
+-        int width = value ? dp(260) : dp(62);
++        int width = value ? panelWidth() : dp(62);
+         int height = dp(62);
+         if (value) {
+             dockRight = windowParams.x + dp(31) >= screenWidth / 2;
+             expandedPanel.measure(
+                     View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+-                    View.MeasureSpec.makeMeasureSpec(screenHeight, View.MeasureSpec.AT_MOST));
++                    View.MeasureSpec.makeMeasureSpec(Math.max(dp(220), screenHeight - dp(48)),
++                            View.MeasureSpec.AT_MOST));
+             height = Math.max(dp(96), expandedPanel.getMeasuredHeight());
+         }
+         windowParams.width = width;
+@@ -581,6 +692,7 @@ public final class OverlayService extends Service {
+         }
+         if (moveText != null) moveText.setText(liveMoveLabel);
+         if (detailText != null) detailText.setText(liveDetail);
++        updateStarterOptions();
+         if (footerText != null) {
+             ScreenBoardReader.Detection detection = lastDetection;
+             footerText.setText(detection != null && detection.valid
+@@ -635,6 +747,8 @@ public final class OverlayService extends Service {
+         view.setTextColor(color);
+         view.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+         view.setGravity(Gravity.CENTER_VERTICAL);
++        view.setIncludeFontPadding(true);
++        view.setHorizontallyScrolling(false);
+         return view;
+     }
+ 

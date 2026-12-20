@@ -1,0 +1,109 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index d7a87cd..f57cd77 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -10,8 +10,8 @@ android {
+         applicationId 'com.stoicman.four'
+         minSdk 26
+         targetSdk 28
+-        versionCode 2
+-        versionName '2.0.0'
++        versionCode 4
++        versionName '2.2.0'
+         testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+     }
+ 
+diff --git a/app/src/main/java/com/stoicman/four/MainActivity.java b/app/src/main/java/com/stoicman/four/MainActivity.java
+index c1232f3..55efc08 100644
+--- a/app/src/main/java/com/stoicman/four/MainActivity.java
++++ b/app/src/main/java/com/stoicman/four/MainActivity.java
+@@ -59,6 +59,7 @@ public final class MainActivity extends Activity {
+ 
+     @Override protected void onResume() {
+         super.onResume();
++        selectedYouFirst = GameStore.isYouFirst(this);
+         if (!receiverRegistered) {
+             registerReceiver(stateReceiver, new IntentFilter(OverlayService.ACTION_STATE_CHANGED));
+             receiverRegistered = true;
+@@ -108,7 +109,7 @@ public final class MainActivity extends Activity {
+ 
+         page.addView(text("Get your best move.", 28, Color.WHITE, true));
+         TextView subtitle = text(
+-                "Four reads the board on your screen and recommends a column while you keep playing.",
++                "Four reads the board on your screen. You can also change who played first in the floating card, even after the game has started.",
+                 14, MUTED, false);
+         subtitle.setLineSpacing(dp(4), 1f);
+         LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+@@ -144,7 +145,7 @@ public final class MainActivity extends Activity {
+         liveHeadlineParams.topMargin = dp(7);
+         liveCard.addView(liveHeadline, liveHeadlineParams);
+         TextView liveCopy = text(
+-                "Four checks the 7 × 6 board locally, detects both disc colours and updates after each move.",
++                "Four reads the current board, including a game already in progress. Choose who started in the floating card at any time.",
+                 12, Color.rgb(100, 101, 96), false);
+         liveCopy.setLineSpacing(dp(3), 1f);
+         LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
+@@ -171,8 +172,8 @@ public final class MainActivity extends Activity {
+         addInfoRow(page, "01", "Allow screen capture",
+                 "Android asks once when you start. The permission is required to see the game board.");
+         addInfoRow(page, "02", "Return to your game",
+-                "Four stays in a small floating panel. Drag its grip to move it; tap the number to expand or collapse it.");
+-        addInfoRow(page, "03", "Play the highlighted column",
++                "Four stays in a floating card. Tap the bubble to expand it, use MOVE to drag it, and choose who played first—even after the match has begun.");
++        addInfoRow(page, "03", "Play the recommended column",
+                 "The screen is analysed on your phone. Screenshots are not saved or uploaded.");
+ 
+         TextView privacy = text(
+diff --git a/app/src/test/java/com/stoicman/four/GameTurnTest.java b/app/src/test/java/com/stoicman/four/GameTurnTest.java
+index 8531bf0..857b046 100644
+--- a/app/src/test/java/com/stoicman/four/GameTurnTest.java
++++ b/app/src/test/java/com/stoicman/four/GameTurnTest.java
+@@ -20,6 +20,18 @@ public class GameTurnTest {
+         assertFalse(GameTurn.isUserTurn(2, false));
+     }
+ 
++    @Test public void starterChoiceCanBeAppliedToAnAlreadyStartedSixMoveGame() {
++        // The current board already contains six discs. Even move counts mean the first
++        // player moves next, regardless of whether the app was opened before or after move 1.
++        assertTrue(GameTurn.isUserTurn(6, true));
++        assertFalse(GameTurn.isUserTurn(6, false));
++    }
++
++    @Test public void userWhoStartedSecondGetsTheNextTurnAfterSevenMoves() {
++        assertTrue(GameTurn.isUserTurn(7, false));
++        assertFalse(GameTurn.isUserTurn(7, true));
++    }
++
+     @Test public void noPlayerHasATurnAfterTheBoardIsFull() {
+         assertFalse(GameTurn.isUserTurn(42, true));
+         assertFalse(GameTurn.isUserTurn(42, false));
+diff --git a/app/src/test/java/com/stoicman/four/ScreenBoardReaderTest.java b/app/src/test/java/com/stoicman/four/ScreenBoardReaderTest.java
+index caf7ac7..cc1af71 100644
+--- a/app/src/test/java/com/stoicman/four/ScreenBoardReaderTest.java
++++ b/app/src/test/java/com/stoicman/four/ScreenBoardReaderTest.java
+@@ -51,6 +51,25 @@ public class ScreenBoardReaderTest {
+         assertTrue(move.column >= 0 && move.column < 7);
+     }
+ 
++    @Test public void readsAnAlreadyStartedGameAndAllowsEitherStarterSelection() {
++        int[] pixels = makeBoard();
++        disc(pixels, 3, 4, PINK);
++        disc(pixels, 4, 4, TEAL);
++        disc(pixels, 1, 5, PINK);
++        disc(pixels, 2, 5, TEAL);
++        disc(pixels, 3, 5, TEAL);
++        disc(pixels, 4, 5, PINK);
++
++        ScreenBoardReader.Detection detection = new ScreenBoardReader().read(
++                WIDTH, HEIGHT, pixels);
++
++        assertTrue(detection.valid);
++        assertEquals(6, detection.moveCount);
++        assertTrue(GameTurn.isUserTurn(detection.moveCount, true));
++        assertFalse(GameTurn.isUserTurn(detection.moveCount, false));
++        assertTrue(new ConnectFourSolver().findBestMove(detection.history).column >= 0);
++    }
++
+     @Test public void rejectsAChipFloatingAboveAnEmptyCell() {
+         int[] pixels = makeBoard();
+         disc(pixels, 3, 4, TEAL);
