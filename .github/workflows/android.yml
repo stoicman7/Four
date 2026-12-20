@@ -18,15 +18,20 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Reconstruct verified source archive
+      - name: Reconstruct source archive
         shell: bash
         run: |
           set -euo pipefail
           cat .source/part-*.b64 | tr -d '\r\n' | base64 --decode > /tmp/four-project.tar.gz
-          echo "d4d111aaf725963bfbf7e2e758edb6a58e7a863d8cf00e5713c6ebc55e310fa6  /tmp/four-project.tar.gz" | sha256sum --check
+          echo "1d7e4e4bf8e252a233529bb77220bb8c0f8664ecce8d082fcc87e1b6550a0306  /tmp/four-project.tar.gz" | sha256sum --check
           mkdir -p buildsrc
           tar -xzf /tmp/four-project.tar.gz -C buildsrc
           test -f buildsrc/four-project/app/src/main/AndroidManifest.xml
+
+      - name: Include repository build workflow in the source artifact
+        run: |
+          mkdir -p buildsrc/four-project/.github/workflows
+          cp .github/workflows/android.yml buildsrc/four-project/.github/workflows/android.yml
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -47,11 +52,11 @@ jobs:
       - name: Install Android 35 SDK
         run: yes | sdkmanager --licenses && sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
 
-      - name: Run solver tests and build APK
+      - name: Run solver, screen-reader, and turn tests; then build APK
         run: gradle --no-daemon -p buildsrc/four-project testDebugUnitTest assembleDebug
 
-      - name: Package source code
-        run: cd buildsrc && zip -qr ../four-project-source.zip four-project
+      - name: Package source project
+        run: zip -qr four-project-source.zip -C buildsrc four-project
 
       - name: Publish debug APK
         uses: actions/upload-artifact@v4
