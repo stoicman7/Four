@@ -32,9 +32,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git -C buildsrc/four-project apply "$GITHUB_WORKSPACE/.patches/four-v2.2-overlay.patch"
-          git -C buildsrc/four-project apply "$GITHUB_WORKSPACE/.patches/four-v2.2-misc.patch"
+          patch --batch --forward -p1 -d buildsrc/four-project -i "$GITHUB_WORKSPACE/.patches/four-v2.2-overlay.patch"
+          patch --batch --forward -p1 -d buildsrc/four-project -i "$GITHUB_WORKSPACE/.patches/four-v2.2-misc.patch"
           cp .patches/four-v2.2-project-README.md buildsrc/four-project/README.md
+          grep -q 'WHO PLAYED FIRST?' buildsrc/four-project/app/src/main/java/com/stoicman/four/OverlayService.java
+          grep -q 'chooseStarterInOverlay' buildsrc/four-project/app/src/main/java/com/stoicman/four/OverlayService.java
+          grep -q 'ScrollView scroll' buildsrc/four-project/app/src/main/java/com/stoicman/four/OverlayService.java
+          grep -q "versionName '2.2.0'" buildsrc/four-project/app/build.gradle
+          grep -q 'readsAnAlreadyStartedGameAndAllowsEitherStarterSelection' buildsrc/four-project/app/src/test/java/com/stoicman/four/ScreenBoardReaderTest.java
 
       - name: Include repository build workflow in the source artifact
         run: |
@@ -62,6 +67,9 @@ jobs:
 
       - name: Run solver, screen-reader, starter-selection, and card tests; then build APK
         run: gradle --no-daemon -p buildsrc/four-project testDebugUnitTest assembleDebug
+
+      - name: Remove generated build files from source package
+        run: rm -rf buildsrc/four-project/.gradle buildsrc/four-project/app/build
 
       - name: Package source project
         run: cd buildsrc && zip -qr ../four-project-source.zip four-project
