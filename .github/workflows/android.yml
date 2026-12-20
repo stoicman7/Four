@@ -49,7 +49,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          patch --batch --forward -p1 -d buildsrc/four-project -i "$GITHUB_WORKSPACE/.patches/four-v2.3.patch"
+          cat .patches/four-v2.3-part-* > /tmp/four-v2.3.patch
+          patch --batch --forward -p1 -d buildsrc/four-project -i /tmp/four-v2.3.patch
           cp .patches/four-v2.3-project-README.md buildsrc/four-project/README.md
           grep -q 'OPPONENT STARTED' buildsrc/four-project/app/src/main/java/com/stoicman/four/OverlayService.java
           grep -q 'userStartsForThisFrame);' buildsrc/four-project/app/src/main/java/com/stoicman/four/OverlayService.java
