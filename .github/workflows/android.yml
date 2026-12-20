@@ -68,11 +68,11 @@ jobs:
       - name: Run solver, screen-reader, starter-selection, and card tests; then build APK
         run: gradle --no-daemon -p buildsrc/four-project testDebugUnitTest assembleDebug
 
-      - name: Remove generated build files from source package
-        run: rm -rf buildsrc/four-project/.gradle buildsrc/four-project/app/build
+      - name: Remove Gradle cache from source package
+        run: rm -rf buildsrc/four-project/.gradle
 
       - name: Package source project
-        run: cd buildsrc && zip -qr ../four-project-source.zip four-project
+        run: cd buildsrc && zip -qr ../four-project-source.zip four-project -x 'four-project/app/build/*' 'four-project/.gradle/*'
 
       - name: Publish debug APK
         uses: actions/upload-artifact@v4
