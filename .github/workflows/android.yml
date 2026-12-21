@@ -42,7 +42,7 @@ jobs:
           grep -q 'OPPONENT STARTED' buildsrc/four-project/app/src/main/java/com/stoicman/four/OverlayService.java
           grep -q 'chooseStarterInOverlay' buildsrc/four-project/app/src/main/java/com/stoicman/four/OverlayService.java
           grep -q 'ScrollView scroll' buildsrc/four-project/app/src/main/java/com/stoicman/four/OverlayService.java
-          grep -q "versionName '2.3.0'" buildsrc/four-project/app/build.gradle
+          grep -q "versionName '2.2.0'" buildsrc/four-project/app/build.gradle
           grep -q 'readsAnAlreadyStartedGameAndAllowsEitherStarterSelection' buildsrc/four-project/app/src/test/java/com/stoicman/four/ScreenBoardReaderTest.java
 
       - name: Apply Four 2.3 starter-colour and compact-overlay fix
